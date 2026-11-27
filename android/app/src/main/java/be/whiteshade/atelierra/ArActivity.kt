@@ -43,6 +43,7 @@ class ArActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_LINE = "line"
         const val MODEL_FILE = "atelier_model.glb"
+        const val RESULT_ARCORE_UNAVAILABLE = RESULT_FIRST_USER + 1
     }
 
     private enum class Mode { PREVIEW, PLACED }
@@ -94,7 +95,12 @@ class ArActivity : AppCompatActivity() {
             }
             onSessionUpdated = { _, frame -> onFrame(frame) }
             onTrackingFailureChanged = { reason -> onTracking(reason) }
-            onSessionFailed = { e -> setHint("La réalité augmentée n'a pas pu démarrer : ${e.message}") }
+            onSessionFailed = { e ->
+                // Appareil non certifié / ARCore impossible à installer : retour au mode caméra par capteurs.
+                if (e is com.google.ar.core.exceptions.UnavailableException) {
+                    setResult(RESULT_ARCORE_UNAVAILABLE); finish()
+                } else setHint("La réalité augmentée n'a pas pu démarrer : ${e.message}")
+            }
             setOnGestureListener(onSingleTapConfirmed = { _, node ->
                 if (mode == Mode.PREVIEW && node == null) place()
             })

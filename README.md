@@ -13,4 +13,10 @@ Configurateur 3D de contrôle d'accès (couloir à vantaux, tripode, barrière l
 - Pose à l'échelle 1:1 verrouillée, orientation face à l'utilisateur, éclairage HDR estimé, ombres, animation, photo avec décor réel enregistrée dans la galerie (Images › AtelierRA) avec cartouche technique.
 - Sources : dossier `android/` (Gradle, `assembleRelease`).
 
+## Mode caméra (tous téléphones, sans ARCore)
+
+Sur les téléphones non certifiés ARCore, l'appli et le site basculent automatiquement sur un mode caméra :
+caméra + orientation (gyroscope) + hauteur du téléphone → plan du sol calculé, pose au toucher à l'échelle 1:1,
+grille de 1 m et réglages d'étalonnage (hauteur, champ de vision). Suivi en rotation uniquement : rester sur place.
+
 Projet personnel — whiteshade

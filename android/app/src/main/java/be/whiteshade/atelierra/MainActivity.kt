@@ -8,6 +8,8 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.util.Base64
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -29,11 +31,26 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private var pendingLine: String? = null
+    private var pendingWebPermission: PermissionRequest? = null
+    @Volatile private var arStatus = "unknown"
+
+    /** Retour de l'écran ARCore quand l'appareil s'avère incompatible : bascule vers le mode caméra. */
+    private val arLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == ArActivity.RESULT_ARCORE_UNAVAILABLE) {
+                arStatus = "unsupported"
+                web.evaluateJavascript("window.openSensorAR&&window.openSensorAR()", null)
+            }
+        }
 
     private val cameraPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val line = pendingLine
             pendingLine = null
+            pendingWebPermission?.let { req ->
+                if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else req.deny()
+                pendingWebPermission = null
+            }
             if (granted && line != null) launchAr(line)
             else if (!granted) jsHint("La caméra est nécessaire pour poser l'objet dans le réel.")
         }
@@ -55,8 +72,21 @@ class MainActivity : AppCompatActivity() {
                     loader.shouldInterceptRequest(request.url)
             }
             addJavascriptInterface(Bridge(), "AtelierAndroid")
+            // Mode caméra (sans ARCore) : la page demande la caméra via getUserMedia.
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    runOnUiThread {
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE !in request.resources) { request.deny(); return@runOnUiThread }
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA)
+                            == PackageManager.PERMISSION_GRANTED
+                        ) request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                        else { pendingWebPermission = request; cameraPermission.launch(Manifest.permission.CAMERA) }
+                    }
+                }
+            }
         }
         setContentView(web)
+        refreshArStatus()
         if (savedInstanceState == null) {
             web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
         } else {
@@ -75,7 +105,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchAr(line: String) {
-        startActivity(Intent(this, ArActivity::class.java).putExtra(ArActivity.EXTRA_LINE, line))
+        arLauncher.launch(Intent(this, ArActivity::class.java).putExtra(ArActivity.EXTRA_LINE, line))
+    }
+
+    /** Interroge ARCore à l'avance (la réponse peut être asynchrone) pour choisir le bon mode au clic. */
+    private fun refreshArStatus(attempt: Int = 0) {
+        val a = try { ArCoreApk.getInstance().checkAvailability(this) } catch (e: Exception) { null }
+        arStatus = when {
+            a == null -> "unknown"
+            a == ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE -> "unsupported"
+            a.isSupported -> "supported"
+            else -> "unknown"
+        }
+        if (a != null && a.isTransient && attempt < 20) web.postDelayed({ refreshArStatus(attempt + 1) }, 250)
     }
 
     private fun jsHint(text: String) {
@@ -85,6 +127,9 @@ class MainActivity : AppCompatActivity() {
 
     /** Méthodes appelées depuis le JavaScript (thread du pont, pas le thread UI). */
     inner class Bridge {
+        @JavascriptInterface
+        fun arCoreStatus(): String = arStatus
+
         @JavascriptInterface
         fun openAR(glbBase64: String, line: String) {
             try {
@@ -98,7 +143,8 @@ class MainActivity : AppCompatActivity() {
                 // Compatibilité ARCore : message clair plutôt qu'un écran noir sur un téléphone non compatible.
                 val availability = try { ArCoreApk.getInstance().checkAvailability(this@MainActivity) } catch (e: Exception) { null }
                 if (availability == ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE) {
-                    jsHint("Ce téléphone n'est pas compatible avec la réalité augmentée ARCore. Le configurateur 3D reste utilisable.")
+                    arStatus = "unsupported"
+                    web.evaluateJavascript("window.openSensorAR&&window.openSensorAR()", null)
                     return@runOnUiThread
                 }
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA)
