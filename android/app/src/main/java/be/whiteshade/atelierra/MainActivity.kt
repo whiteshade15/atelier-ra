@@ -5,6 +5,11 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.SystemClock
 import android.os.Bundle
 import android.util.Base64
 import android.webkit.JavascriptInterface
@@ -33,6 +38,40 @@ class MainActivity : AppCompatActivity() {
     private var pendingLine: String? = null
     private var pendingWebPermission: PermissionRequest? = null
     @Volatile private var arStatus = "unknown"
+
+    // Orientation fiable pour le mode caméra : vecteur de rotation « de jeu » (gyroscope + accéléromètre,
+    // sans boussole donc sans sauts de cap), envoyé à la page sous forme de quaternion.
+    private val sensorManager by lazy { getSystemService(SENSOR_SERVICE) as SensorManager }
+    private var sensorsOn = false
+    private var lastPush = 0L
+    private val quat = FloatArray(4)
+    private val sensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastPush < 16) return
+            lastPush = now
+            SensorManager.getQuaternionFromVector(quat, event.values) // [w, x, y, z]
+            web.evaluateJavascript("window.__nq&&window.__nq(${quat[0]},${quat[1]},${quat[2]},${quat[3]})", null)
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
+
+    private fun startSensors() {
+        if (sensorsOn) return
+        val s = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return
+        sensorsOn = sensorManager.registerListener(sensorListener, s, SensorManager.SENSOR_DELAY_GAME)
+    }
+
+    private fun stopSensors() {
+        if (!sensorsOn) return
+        sensorManager.unregisterListener(sensorListener)
+        sensorsOn = false
+    }
+
+    private var sensorsWanted = false
+    override fun onResume() { super.onResume(); if (sensorsWanted) startSensors() }
+    override fun onPause() { stopSensors(); super.onPause() }
 
     /** Retour de l'écran ARCore quand l'appareil s'avère incompatible : bascule vers le mode caméra. */
     private val arLauncher =
@@ -129,6 +168,12 @@ class MainActivity : AppCompatActivity() {
     inner class Bridge {
         @JavascriptInterface
         fun arCoreStatus(): String = arStatus
+
+        @JavascriptInterface
+        fun startSensors() { runOnUiThread { sensorsWanted = true; this@MainActivity.startSensors() } }
+
+        @JavascriptInterface
+        fun stopSensors() { runOnUiThread { sensorsWanted = false; this@MainActivity.stopSensors() } }
 
         @JavascriptInterface
         fun openAR(glbBase64: String, line: String) {

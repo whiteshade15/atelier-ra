@@ -73,6 +73,8 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .sar-cal{position:absolute;left:12px;right:12px;bottom:92px;background:rgba(20,22,25,.9);border-radius:14px;padding:14px;display:grid;gap:12px}
 .sar-cal .lbl{color:#cfd5da;display:grid;gap:6px}.sar-cal b{color:#fff}.sar-cal input[type=range]{width:100%;accent-color:#17c26b;min-height:32px}
 .sar-cal .tg{border-color:rgba(255,255,255,.15)}.sar-cal .note{color:#aab2ba;margin:0}
+.sar .btn.pulse{background:#17c26b;color:#06140c;animation:pl 1s ease-in-out infinite}@keyframes pl{50%{transform:scale(1.06)}}
+.sar-bar .btn{padding:0 14px}
 .sar-bar{position:absolute;left:12px;right:12px;bottom:max(20px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
 .hint{position:absolute;left:50%;transform:translateX(-50%);bottom:76px;background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:10px;font-size:14px;box-shadow:0 2px 10px #0003;max-width:min(92%,420px);text-align:center}
 .modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:16px;z-index:40}
@@ -156,9 +158,11 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
     <label class="lbl">Hauteur du téléphone au-dessus du sol <b id="shV"></b><input type="range" id="sh" min="0.8" max="2" step="0.01"></label>
     <label class="lbl">Champ de vision de la caméra <b id="sfV"></b><input type="range" id="sf" min="50" max="85" step="0.5"></label>
     <label class="tg"><span>Grille au sol (carrés de 1 m)</span><input type="checkbox" id="sgrid"></label>
+    <button class="btn" id="sarReset" style="justify-self:start">Réglages par défaut (1,40 m · 67°)</button>
+    <p class="note" id="sarDiag"></p>
     <p class="note">Étalonnage : posez la grille sur un carrelage de taille connue et ajustez le champ de vision jusqu'à ce que les lignes coïncident.</p>
   </div>
-  <div class="sar-bar"><button class="btn" id="sarCalBtn">Réglages</button><button class="btn go" id="sarShot">Photo</button><button class="btn" id="sarRot">↻ 90°</button></div>
+  <div class="sar-bar"><button class="btn" id="sarCalBtn">Réglages</button><button class="btn" id="sarRec">Recentrer</button><button class="btn go" id="sarShot">Photo</button><button class="btn" id="sarRot">↻</button></div>
 </div>
 <div class="modal hide" id="shot" role="dialog" aria-label="Photo">
   <div class="card"><h2 class="cond" style="margin:0">Photo du modèle</h2><img id="shotImg" alt="Capture du modèle"><span class="note">Appui long sur l'image pour l'enregistrer. En mode réalité augmentée, utilisez la capture d'écran du téléphone pour garder le décor réel.</span><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn go" id="shotDl" download="atelier-ra.png" href="#">Télécharger</a><button class="btn" id="shotClose">Fermer</button></div></div>
@@ -362,7 +366,10 @@ $('shotClose').onclick=()=>$('shot').classList.add('hide');
 const S={on:false,placed:false,extra:0};const sv=$('sv'),sc=$('sc');let sR=null,ori=null,sLast=0;
 const zee=new THREE.Vector3(0,0,1),eu=new THREE.Euler(),q0=new THREE.Quaternion(),q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)),qT=new THREE.Quaternion();
 const D2R=THREE.MathUtils.degToRad;
-function onOri(e){if(e.beta==null)return;ori=e;const o=D2R((screen.orientation&&screen.orientation.angle)||window.orientation||0);
+const qX=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2),qA=new THREE.Quaternion();let oriSrc='—';
+// Android : repère appareil (x droite, y haut, z vers l'utilisateur) = repère caméra three ; monde Z-haut → Y-haut
+window.__nq=(w,x,y,z)=>{qA.set(x,y,z,w);qT.copy(qX).multiply(qA);ori=true;oriSrc='capteur natif (gyroscope)'};
+function onOri(e){if(e.beta==null||oriSrc.startsWith('capteur'))return;ori=e;oriSrc='navigateur';const o=D2R((screen.orientation&&screen.orientation.angle)||window.orientation||0);
   eu.set(D2R(e.beta),D2R(e.alpha||0),-D2R(e.gamma||0),'YXZ');qT.setFromEuler(eu).multiply(q1).multiply(q0.setFromAxisAngle(zee,-o))}
 function sTanHalfV(){const vw=sv.videoWidth||3,vh=sv.videoHeight||4,W=innerWidth,H=innerHeight;
   const tV=Math.tan(D2R(st.sfov)/2)*vh/Math.max(vw,vh),scale=Math.max(W/vw,H/vh);return tV*H/(vh*scale)}
@@ -383,15 +390,24 @@ function sBuild(){
   S.model=new THREE.Group();while(scene.children.length)S.model.add(scene.children[0]);
   S.model.traverse(o=>{if(o.isMesh)o.castShadow=true});S.anchor.add(S.model);
   S.mixer=new THREE.AnimationMixer(S.model);S.mixer.clipAction(clip).play()}
+function sRecenter(){const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);f.y=0;if(f.lengthSq()<1e-4)f.set(0,0,-1);f.normalize();
+  const dist=2.4+.8*Math.max(S.size.x,S.size.z);sPlaceAt(f.x*dist,f.z*dist)}
 function sPlaceAt(x,z){S.anchor.position.set(x,0,z);S.anchor.rotation.y=Math.atan2(-x,-z)+Math.PI;
   S.sun.position.set(x+2.2,6,z+1.6);S.sun.target.position.set(x,0,z);S.placed=true;
   const d=Math.hypot(x,z);$('sarDist').textContent='à '+d.toFixed(1).replace('.',',')+' m'}
+const pv=new THREE.Vector3();let diagT=0,offT=0;
+function sDiag(t){if(t-diagT<250)return;diagT=t;
+  const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);const pitch=THREE.MathUtils.radToDeg(Math.asin(Math.max(-1,Math.min(1,-f.y))));
+  pv.copy(S.anchor.position).setY(.5).project(S.cam);const vis=pv.z<1&&Math.abs(pv.x)<1.1&&Math.abs(pv.y)<1.1;
+  $('sarDiag').textContent=`Capteur : ${oriSrc} · inclinaison ${Math.round(pitch)}° vers le sol · produit ${vis?'dans le champ':'hors champ'}`;
+  if(!vis&&S.placed){if(!offT)offT=t;if(t-offT>1500)$('sarRec').classList.add('pulse')}else{offT=0;$('sarRec').classList.remove('pulse')}}
 function sFrame(t){if(!S.on)return;requestAnimationFrame(sFrame);const dt=Math.min(.05,(t-sLast)/1000||0);sLast=t;
   const W=innerWidth,H=innerHeight;sR.setPixelRatio(Math.min(devicePixelRatio,2));if(sc.clientWidth!==W||sc.clientHeight!==H||!S.sized){sR.setSize(W,H,false);S.sized=true}
   if(ori)S.cam.quaternion.slerp(qT,.35);S.cam.position.set(0,st.sh,0);
   S.cam.aspect=W/H;S.cam.fov=2*THREE.MathUtils.radToDeg(Math.atan(sTanHalfV()));S.cam.updateProjectionMatrix();
   if(!S.placed&&(ori||t>900)){const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);f.y=0;if(f.lengthSq()<1e-4)f.set(0,0,-1);f.normalize();
     const dist=2.4+.8*Math.max(S.size.x,S.size.z);sPlaceAt(f.x*dist,f.z*dist)}
+  sDiag(t);
   S.model.rotation.y=D2R(S.extra);S.mixer.update(playing?dt:0);
   S.grid.visible=st.grid;S.grid.position.copy(S.anchor.position);S.grid.rotation.y=S.anchor.rotation.y;
   sR.render(S.scene,S.cam)}
@@ -402,17 +418,19 @@ async function openSensorAR(){
   catch(e){return hint("Accès à la caméra refusé.")}
   S.stream=stream;sv.srcObject=stream;try{await sv.play()}catch(e){}
   $('sar').classList.remove('hide');S.on=true;S.placed=false;S.extra=0;S.sized=false;ori=null;sBuild();
-  addEventListener('deviceorientation',onOri);$('sarTitle').textContent=lastLine;sSync();
+  oriSrc='—';if(NATIVE&&typeof NATIVE.startSensors==='function')NATIVE.startSensors();else addEventListener('deviceorientation',onOri);
+  $('sarTitle').textContent=lastLine;sSync();
   sHint("Tenez le téléphone à hauteur de poitrine et touchez le sol là où poser l'objet. Restez sur place, tournez le téléphone.");
   setTimeout(()=>{if(S.on&&!ori)sHint("Capteurs d'orientation indisponibles : gardez le téléphone immobile.")},1500);
   requestAnimationFrame(sFrame)}
-function closeSensorAR(){S.on=false;removeEventListener('deviceorientation',onOri);if(S.stream)S.stream.getTracks().forEach(t=>t.stop());sv.srcObject=null;$('sar').classList.add('hide')}
+function closeSensorAR(){S.on=false;removeEventListener('deviceorientation',onOri);if(NATIVE&&typeof NATIVE.stopSensors==='function')NATIVE.stopSensors();if(S.stream)S.stream.getTracks().forEach(t=>t.stop());sv.srcObject=null;$('sar').classList.add('hide')}
 function sSync(){$('sh').value=st.sh;$('sf').value=st.sfov;$('sgrid').checked=st.grid;
   $('shV').textContent=st.sh.toFixed(2).replace('.',',')+' m';$('sfV').textContent=String(st.sfov).replace('.',',')+'°'}
 $('sh').oninput=e=>{st.sh=+e.target.value;sSync();save()};$('sf').oninput=e=>{st.sfov=+e.target.value;sSync();save()};
 $('sgrid').onchange=e=>{st.grid=e.target.checked;save()};
 $('sarClose').onclick=closeSensorAR;$('sarCalBtn').onclick=()=>$('sarCal').classList.toggle('hide');
-$('sarRot').onclick=()=>{S.extra=(S.extra+90)%360};$('sarOpen').onclick=()=>openSensorAR();
+$('sarRot').onclick=()=>{S.extra=(S.extra+90)%360};$('sarRec').onclick=()=>{sRecenter();sHint('Produit replacé devant vous.')};
+$('sarReset').onclick=()=>{st.sh=1.4;st.sfov=67;sSync();save()};$('sarOpen').onclick=()=>openSensorAR();
 // toucher = poser au point du sol visé ; rotation à deux doigts
 const ray=new THREE.Raycaster(),gp=new THREE.Plane(new THREE.Vector3(0,1,0),0),hitP=new THREE.Vector3();let tw=null,moved=false;
 sc.addEventListener('touchstart',e=>{moved=false;if(e.touches.length===2){const[a,b]=e.touches;tw=Math.atan2(b.clientY-a.clientY,b.clientX-a.clientX)}},{passive:true});
