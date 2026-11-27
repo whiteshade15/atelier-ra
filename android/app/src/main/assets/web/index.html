@@ -145,6 +145,7 @@ const MOT = "Toi qui dessines ce que les autres traversent chaque jour, voici te
 import * as THREE from 'three';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 {
 const $=id=>document.getElementById(id);
 const mv=$('mv');
@@ -251,6 +252,19 @@ function person(){const p=new THREE.Group();const M=mats().man;const cap=(r,l,x,
   p.rotation.y=Math.PI;return p}
 const fmt=m=>(Math.round(m*100)/100).toFixed(2).replace('.',',');
 
+
+/* ---------- Optimisation : fusion des maillages par matériau (budget AR : < 50 appels de dessin) ---------- */
+function optimize(root){
+  root.updateMatrixWorld(true);const groups=new Map();
+  root.traverse(o=>{if(!o.isMesh)return;let owner=root;for(let p=o.parent;p&&p!==root;p=p.parent){if(/^(vantail|rotor|lisse)/.test(p.name||'')){owner=p;break}}
+    const k=owner.uuid+'|'+o.material.uuid;if(!groups.has(k))groups.set(k,{owner,mat:o.material,list:[]});groups.get(k).list.push(o)});
+  for(const {owner,mat,list} of groups.values()){if(list.length<2)continue;
+    const inv=new THREE.Matrix4().copy(owner.matrixWorld).invert();
+    let gs=list.map(m=>{const g=m.geometry.clone();for(const a of Object.keys(g.attributes))if(!['position','normal','uv'].includes(a))g.deleteAttribute(a);g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv,m.matrixWorld));return g});
+    if(!gs.every(g=>g.index))gs=gs.map(g=>g.index?g.toNonIndexed():g);
+    const merged=mergeGeometries(gs,false);if(!merged)continue;
+    for(const m of list)m.parent.remove(m);const mm=new THREE.Mesh(merged,mat);mm.name='fusion_'+(mat.name||'mat');owner.add(mm)}
+}
 /* ---------- Export GLB → model-viewer ---------- */
 const exporter=new GLTFExporter();let url=null,bbox=null,build=0,lastGlb=null,lastLine='';
 async function render(){
@@ -260,6 +274,7 @@ async function render(){
   bbox=new THREE.Box3().setFromObject(r.g);
   if(st.man){const m=person();const c=bbox.getCenter(new THREE.Vector3());
     if(st.p==='barrier')m.position.set(-.55,0,.5);else{const x=st.p==='gate'?(bbox.min.x+.15+v.pass/2000):(bbox.min.x+.32+.04+.275);m.position.set(x,0,bbox.max.z+.7)}scene.add(m)}
+  optimize(scene);
   const clip=new THREE.AnimationClip('Ouverture',T[T.length-1],r.tr);
   const glb=await exporter.parseAsync(scene,{binary:true,animations:[clip]});
   if(my!==build)return;

@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
+import com.google.ar.core.ArCoreApk
 import org.json.JSONObject
 import java.io.File
 
@@ -94,6 +95,12 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             runOnUiThread {
+                // Compatibilité ARCore : message clair plutôt qu'un écran noir sur un téléphone non compatible.
+                val availability = try { ArCoreApk.getInstance().checkAvailability(this@MainActivity) } catch (e: Exception) { null }
+                if (availability == ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE) {
+                    jsHint("Ce téléphone n'est pas compatible avec la réalité augmentée ARCore. Le configurateur 3D reste utilisable.")
+                    return@runOnUiThread
+                }
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA)
                     == PackageManager.PERMISSION_GRANTED
                 ) launchAr(line)

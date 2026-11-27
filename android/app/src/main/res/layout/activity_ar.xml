@@ -17,6 +17,10 @@
                 android:layout_height="wrap_content" android:layout_marginStart="12dp"
                 android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold"
                 android:shadowColor="#AA000000" android:shadowRadius="6" android:maxLines="2"/>
+            <TextView android:id="@+id/btnMove" android:layout_width="wrap_content" android:layout_height="48dp"
+                android:background="@drawable/btn_pill" android:gravity="center" android:paddingHorizontal="16dp"
+                android:text="Déplacer" android:textColor="#E8EAEC" android:textSize="15sp" android:textStyle="bold"
+                android:visibility="gone"/>
         </LinearLayout>
         <TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal" android:layout_marginTop="14dp"
@@ -31,7 +35,7 @@
             android:text="Pause" android:textColor="#E8EAEC" android:textSize="16sp" android:textStyle="bold"/>
         <TextView android:id="@+id/btnShot" android:layout_width="wrap_content" android:layout_height="56dp"
             android:layout_marginHorizontal="12dp" android:background="@drawable/btn_go" android:gravity="center"
-            android:paddingHorizontal="26dp" android:text="📷  Photo" android:textColor="#16181B"
+            android:paddingHorizontal="26dp" android:text="Poser ici" android:textColor="#16181B"
             android:textSize="17sp" android:textStyle="bold"/>
         <TextView android:id="@+id/btnRot" android:layout_width="wrap_content" android:layout_height="56dp"
             android:background="@drawable/btn_pill" android:gravity="center" android:paddingHorizontal="20dp"
