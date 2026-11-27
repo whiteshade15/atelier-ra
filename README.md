@@ -19,4 +19,13 @@ Sur les téléphones non certifiés ARCore, l'appli et le site basculent automat
 caméra + orientation (gyroscope) + hauteur du téléphone → plan du sol calculé, pose au toucher à l'échelle 1:1,
 grille de 1 m et réglages d'étalonnage (hauteur, champ de vision). Suivi en rotation uniquement : rester sur place.
 
+## Analyse de la scène (IA embarquée)
+
+Bouton « Analyser » du mode caméra : sur une image figée, deux réseaux de neurones tournent sur le téléphone —
+Depth Anything V2 Small (profondeur, ONNX Runtime Web) et EfficientDet-Lite0 (objets, MediaPipe).
+La profondeur relative est mise à l'échelle grâce au sol connu (RANSAC), corrigée au point de contact des objets,
+puis convertie en carte d'occupation : occultation par les objets réels, objets nommés, chevauchements,
+espace libre de chaque côté et placement automatique dans la zone la plus dégagée.
+Modèles dans `ml/` (licences : Depth Anything V2 Small — Apache-2.0 ; EfficientDet-Lite0 — Apache-2.0).
+
 Projet personnel — whiteshade

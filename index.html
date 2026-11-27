@@ -74,11 +74,15 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .sar-cal .lbl{color:#cfd5da;display:grid;gap:6px}.sar-cal b{color:#fff}.sar-cal input[type=range]{width:100%;accent-color:#17c26b;min-height:32px}
 .sar-cal .tg{border-color:rgba(255,255,255,.15)}.sar-cal .note{color:#aab2ba;margin:0}
 .sar .btn.pulse{background:#17c26b;color:#06140c;animation:pl 1s ease-in-out infinite}@keyframes pl{50%{transform:scale(1.06)}}
-.sar-bar .btn{padding:0 14px}
+.sar-bar .btn{padding:0 12px;font-size:15px}.sar-bar{gap:7px!important}
 .cal-layer{position:absolute;inset:0;z-index:3;background:#000}.cal-layer canvas,.cal-layer svg{position:absolute;inset:0;width:100%;height:100%}
 .cal-top{position:absolute;left:12px;right:12px;top:max(14px,env(safe-area-inset-top));background:rgba(20,22,25,.85);border-radius:14px;padding:12px 14px;font-size:15px}
 .sar .chips button{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.2)}.sar .chips button[aria-pressed=true]{border-color:#17c26b;box-shadow:inset 0 0 0 1px #17c26b}
 #calCustom input{flex:1;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;padding:0 10px;font:16px Barlow,sans-serif}
+#anaMask{opacity:.9}#anaBoxes{position:absolute;inset:0;pointer-events:none}
+.ana-box{position:absolute;border:2px solid #fff;border-radius:6px;box-shadow:0 0 0 1px #0006}.ana-box span{position:absolute;left:-2px;top:-26px;background:#fff;color:#16181b;font:600 13px Barlow,sans-serif;padding:2px 7px;border-radius:5px;white-space:nowrap}
+.ana-tag{position:absolute;left:0;top:0;background:rgba(255,255,255,.92);color:#16181b;font:600 13px Barlow,sans-serif;padding:3px 8px;border-radius:6px;white-space:nowrap;pointer-events:none;display:none}
+.ana-info{position:absolute;left:12px;right:12px;bottom:84px;background:rgba(20,22,25,.82);border-radius:12px;padding:9px 12px;font-size:14px;line-height:1.4}.ana-info .warn{color:#ff8a8c}
 .sar-bar{position:absolute;left:12px;right:12px;bottom:max(20px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
 .hint{position:absolute;left:50%;transform:translateX(-50%);bottom:76px;background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:10px;font-size:14px;box-shadow:0 2px 10px #0003;max-width:min(92%,420px);text-align:center}
 .modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:16px;z-index:40}
@@ -178,7 +182,11 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   <div class="cal-layer hide" id="calLayer"><canvas id="calFrame"></canvas><svg id="calSvg"></svg>
     <div class="cal-top"><span id="calStep"></span><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn go hide" id="calOk">Appliquer</button><button class="btn" id="calRedo">Recommencer</button><button class="btn" id="calCancel">Annuler</button></div></div>
   </div>
-  <div class="sar-bar"><button class="btn" id="sarCalBtn">Réglages</button><button class="btn" id="sarRec">Recentrer</button><button class="btn go" id="sarShot">Photo</button><button class="btn" id="sarRot">↻</button></div>
+  <div id="anaTags"></div><div class="ana-info hide" id="anaInfo"></div>
+  <div class="cal-layer hide" id="anaLayer"><canvas id="anaFrame"></canvas><canvas id="anaMask"></canvas><div id="anaBoxes"></div>
+    <div class="cal-top"><span id="anaStep"></span><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn go hide" id="anaAuto">Placer automatiquement</button><button class="btn hide" id="anaLive">Garder ma position</button><button class="btn" id="anaClose">Fermer</button></div></div>
+  </div>
+  <div class="sar-bar"><button class="btn" id="sarCalBtn">Réglages</button><button class="btn" id="sarAna">Analyser</button><button class="btn" id="sarRec">Recentrer</button><button class="btn go" id="sarShot">Photo</button><button class="btn" id="sarRot">↻</button></div>
 </div>
 <div class="modal hide" id="shot" role="dialog" aria-label="Photo">
   <div class="card"><h2 class="cond" style="margin:0">Photo du modèle</h2><img id="shotImg" alt="Capture du modèle"><span class="note">Appui long sur l'image pour l'enregistrer. En mode réalité augmentée, utilisez la capture d'écran du téléphone pour garder le décor réel.</span><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn go" id="shotDl" download="atelier-ra.png" href="#">Télécharger</a><button class="btn" id="shotClose">Fermer</button></div></div>
@@ -402,7 +410,7 @@ function sBuild(){
     S.grid=new THREE.GridHelper(12,12,0x17c26b,0xffffff);S.grid.material.transparent=true;S.grid.material.opacity=.4;S.grid.material.depthWrite=false;S.scene.add(S.grid);
     S.anchor=new THREE.Group();S.scene.add(S.anchor)}
   if(S.model)S.anchor.remove(S.model);
-  const {scene,clip,bb}=makeScene();S.size=bb.getSize(new THREE.Vector3());
+  const {scene,clip,bb}=makeScene();S.size=bb.getSize(new THREE.Vector3());S.bb=bb;
   S.model=new THREE.Group();while(scene.children.length)S.model.add(scene.children[0]);
   S.model.traverse(o=>{if(o.isMesh)o.castShadow=true});S.anchor.add(S.model);
   S.mixer=new THREE.AnimationMixer(S.model);S.mixer.clipAction(clip).play()}
@@ -426,7 +434,7 @@ function sFrame(t){if(!S.on)return;requestAnimationFrame(sFrame);const dt=Math.m
   if(!S.placed&&(ori||t>900)){const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);f.y=0;if(f.lengthSq()<1e-4)f.set(0,0,-1);f.normalize();
     const dist=2.4+.8*Math.max(S.size.x,S.size.z);sPlaceAt(f.x*dist,f.z*dist)}
   sDiag(t);
-  S.model.rotation.y=D2R(S.extra);S.mixer.update(playing?dt:0);
+  S.model.rotation.y=D2R(S.extra);S.mixer.update(playing?dt:0);if(S.ana)anaLive(t);
   S.grid.visible=st.grid;S.grid.position.copy(S.anchor.position);S.grid.rotation.y=S.anchor.rotation.y;
   sR.render(S.scene,S.cam)}
 async function openSensorAR(){
@@ -441,7 +449,7 @@ async function openSensorAR(){
   sHint("Tenez le téléphone à hauteur de poitrine et touchez le sol là où poser l'objet. Restez sur place, tournez le téléphone.");
   setTimeout(()=>{if(S.on&&!ori)sHint("Capteurs d'orientation indisponibles : gardez le téléphone immobile.")},1500);
   requestAnimationFrame(sFrame)}
-function closeSensorAR(){calExit();S.on=false;removeEventListener('deviceorientation',onOri);if(NATIVE&&typeof NATIVE.stopSensors==='function')NATIVE.stopSensors();if(S.stream)S.stream.getTracks().forEach(t=>t.stop());sv.srcObject=null;$('sar').classList.add('hide')}
+function closeSensorAR(){calExit();anaClear();S.on=false;removeEventListener('deviceorientation',onOri);if(NATIVE&&typeof NATIVE.stopSensors==='function')NATIVE.stopSensors();if(S.stream)S.stream.getTracks().forEach(t=>t.stop());sv.srcObject=null;$('sar').classList.add('hide')}
 function sSync(){$('sh').value=st.sh;$('sf').value=st.sfov;$('sgrid').checked=st.grid;
   $('shV').textContent=st.sh.toFixed(2).replace('.',',')+' m';$('sfV').textContent=String(st.sfov).replace('.',',')+'°'}
 $('sh').oninput=e=>{st.sh=+e.target.value;sSync();save()};$('sf').oninput=e=>{st.sfov=+e.target.value;sSync();save()};
@@ -506,6 +514,44 @@ $('calOk').onclick=()=>{const r=CAL.res;if(!r)return;st.sh=Math.round(r.h*100)/1
 $('calRedo').onclick=()=>{CAL.pts=[];$('calOk').classList.add('hide');calDraw()};
 $('calCancel').onclick=()=>{$('calOk').classList.add('hide');calExit()};
 $('calBtn').onclick=calStart;$('calGo').onclick=calFreeze;$('calBack').onclick=()=>{$('calPick').classList.add('hide');$('sarCal').classList.remove('hide')};
+
+/* ---------- Analyse de scène (IA sur le téléphone) : sol, obstacles, objets, occultation, espace libre ---------- */
+let AN=null;const anaYaw=()=>S.anchor.rotation.y+D2R(S.extra);
+function anaClear(){if(S.ana){S.scene.remove(S.ana.occluder);S.ana.occluder.geometry.dispose();S.ana=null}$('anaTags').innerHTML='';$('anaInfo').classList.add('hide')}
+function anaMsg(t){$('anaStep').textContent=t}
+async function anaStart(){
+  if(!AN){anaMsg("Chargement…");try{AN=await import('./analyse.js')}catch(e){return sHint("Module d'analyse indisponible.")}}
+  const c=$('anaFrame');c.width=innerWidth;c.height=innerHeight;const g=c.getContext('2d'),vw=sv.videoWidth,vh=sv.videoHeight,k=Math.max(c.width/vw,c.height/vh);
+  g.drawImage(sv,(c.width-vw*k)/2,(c.height-vh*k)/2,vw*k,vh*k);
+  const q=(ori?qT:S.cam.quaternion).clone();
+  $('anaMask').getContext('2d').clearRect(0,0,9999,9999);$('anaBoxes').innerHTML='';$('anaAuto').classList.add('hide');$('anaLive').classList.add('hide');
+  $('anaLayer').classList.remove('hide');sc.style.visibility='hidden';
+  try{
+    const R=await AN.analyse({THREE,img:c,q,h:st.sh,tanV:sTanHalfV(),aspect:innerWidth/innerHeight},anaMsg);
+    anaClear();S.ana=R;S.scene.add(R.occluder);
+    const m=$('anaMask');m.width=R.mask.width;m.height=R.mask.height;m.getContext('2d').putImageData(R.mask,0,0);
+    $('anaBoxes').innerHTML=R.objs.map(o=>`<div class="ana-box" style="left:${o.box[0]}px;top:${o.box[1]}px;width:${o.box[2]}px;height:${o.box[3]}px"><span>${o.name.replace(/[<>&]/g,'')} · ${o.dist.toFixed(1).replace('.',',')} m</span></div>`).join('');
+    const names=R.objs.map(o=>o.name);
+    $('anaStep').textContent=`Analyse en ${(R.stats.ms/1000).toFixed(1).replace('.',',')} s · sol reconnu ${Math.round(R.stats.floorFrac*100)} % · ${R.objs.length?R.objs.length+' objet(s) : '+[...new Set(names)].join(', '):'aucun objet reconnu'}. Vert = sol libre, rouge = obstacles.`;
+    $('anaAuto').classList.remove('hide');$('anaLive').classList.remove('hide');
+    $('anaTags').innerHTML=R.objs.map((o,i)=>`<div class="ana-tag" id="tag${i}">${o.name.replace(/[<>&]/g,'')}</div>`).join('');
+  }catch(e){anaMsg(e.message||String(e))}
+}
+function anaAuto(){const R=S.ana;if(!R)return;const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);
+  const b=AN.autoPlace(R,S.bb,[f.x,f.z]);
+  if(!b){anaMsg("Aucune zone libre assez grande dans la partie analysée. Reculez ou visez un espace plus dégagé.");return}
+  sPlaceAt(b.x,b.z);S.anchor.rotation.y=b.yaw;S.extra=0;anaDone();sHint(`Placé automatiquement dans la zone la plus dégagée (marge minimale ${b.clear.toFixed(2).replace('.',',')} m).`)}
+function anaDone(){$('anaLayer').classList.add('hide');sc.style.visibility='';$('anaInfo').classList.remove('hide');S.anaT=0}
+const tagV=new THREE.Vector3();
+function anaLive(t){const R=S.ana;
+  R.objs.forEach((o,i)=>{const el=$('tag'+i);if(!el)return;tagV.set(...o.pos).project(S.cam);const vis=tagV.z<1&&Math.abs(tagV.x)<1&&Math.abs(tagV.y)<1;
+    el.style.display=vis?'block':'none';if(vis)el.style.transform=`translate(${(tagV.x+1)/2*innerWidth}px,${(1-tagV.y)/2*innerHeight}px) translate(-50%,-100%)`});
+  if(t-(S.anaT||0)<300)return;S.anaT=t;
+  const p=S.anchor.position,yaw=anaYaw(),f=AN.footprint(R,p.x,p.z,yaw,S.bb,0),c=AN.clearances(R,p.x,p.z,yaw,S.bb);
+  const fm=x=>x.known?x.d.toFixed(2).replace('.',',')+' m':(x.d<.15?'non analysé':'≥ '+x.d.toFixed(2).replace('.',',')+' m');
+  let warn='';if(f.obst>2){const h=f.hits[0],o=AN.nearestObject(R,h[0],h[1]);warn=`<b class="warn">⚠ Chevauche ${o?o.name.toLowerCase():'un obstacle'}</b><br>`}
+  $('anaInfo').innerHTML=`${warn}Espace libre — gauche ${fm(c.gauche)} · droite ${fm(c.droite)} · devant ${fm(c.devant)} · derrière ${fm(c.derriere)}`}
+$('sarAna').onclick=anaStart;$('anaAuto').onclick=anaAuto;$('anaLive').onclick=anaDone;$('anaClose').onclick=()=>{$('anaLayer').classList.add('hide');sc.style.visibility='';anaClear()};
 window.openSensorAR=openSensorAR;
 ui();render();
 }

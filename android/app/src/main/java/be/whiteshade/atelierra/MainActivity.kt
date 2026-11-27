@@ -97,8 +97,26 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Types MIME explicites : les modules ES (.mjs) doivent être servis en JavaScript et le WebAssembly
+        // en application/wasm, sinon le moteur d'IA (ONNX Runtime, MediaPipe) refuse de se charger.
+        val assets = WebViewAssetLoader.AssetsPathHandler(this)
+        val typed = WebViewAssetLoader.PathHandler { path ->
+            assets.handle(path)?.let { r ->
+                val mime = when (path.substringAfterLast('.', "").lowercase()) {
+                    "mjs", "js" -> "text/javascript"
+                    "wasm" -> "application/wasm"
+                    "json" -> "application/json"
+                    "css" -> "text/css"
+                    "html" -> "text/html"
+                    "woff2" -> "font/woff2"
+                    "onnx", "tflite", "glb" -> "application/octet-stream"
+                    else -> r.mimeType
+                }
+                WebResourceResponse(mime, if (mime.startsWith("text/") || mime.endsWith("json")) "utf-8" else null, r.data)
+            }
+        }
         val loader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/assets/", typed)
             .build()
         web = WebView(this).apply {
             settings.javaScriptEnabled = true

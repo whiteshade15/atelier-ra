@@ -9,8 +9,8 @@ android {
         applicationId = "be.whiteshade.atelierra"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildTypes {
@@ -24,7 +24,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    androidResources { noCompress += listOf("glb", "woff2") }
+    androidResources { noCompress += listOf("glb", "woff2", "onnx", "tflite", "wasm") }
 }
 dependencies {
     implementation("io.github.sceneview:arsceneview:2.2.1")
