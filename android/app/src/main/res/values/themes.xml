@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.AtelierRA" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#121416</item>
+        <item name="android:navigationBarColor">#121416</item>
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+    <style name="Theme.AtelierRA.Ar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>
