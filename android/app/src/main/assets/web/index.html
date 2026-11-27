@@ -74,6 +74,10 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .sar-cal .tg{border-color:rgba(255,255,255,.15)}.sar-cal .note{color:#aab2ba;margin:0}
 .sar .btn.pulse{background:#17c26b;color:#06140c;animation:pl 1s ease-in-out infinite}@keyframes pl{50%{transform:scale(1.06)}}
 .sar-bar .btn{padding:0 14px}
+.cal-layer{position:absolute;inset:0;z-index:3;background:#000}.cal-layer canvas,.cal-layer svg{position:absolute;inset:0;width:100%;height:100%}
+.cal-top{position:absolute;left:12px;right:12px;top:max(14px,env(safe-area-inset-top));background:rgba(20,22,25,.85);border-radius:14px;padding:12px 14px;font-size:15px}
+.sar .chips button{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.2)}.sar .chips button[aria-pressed=true]{border-color:#17c26b;box-shadow:inset 0 0 0 1px #17c26b}
+#calCustom input{flex:1;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;padding:0 10px;font:16px Barlow,sans-serif}
 .sar-bar{position:absolute;left:12px;right:12px;bottom:max(20px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
 .hint{position:absolute;left:50%;transform:translateX(-50%);bottom:76px;background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:10px;font-size:14px;box-shadow:0 2px 10px #0003;max-width:min(92%,420px);text-align:center}
 .modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:16px;z-index:40}
@@ -157,9 +161,21 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
     <label class="lbl">Hauteur du téléphone au-dessus du sol <b id="shV"></b><input type="range" id="sh" min="0.8" max="2" step="0.01"></label>
     <label class="lbl">Champ de vision de la caméra <b id="sfV"></b><input type="range" id="sf" min="50" max="85" step="0.5"></label>
     <label class="tg"><span>Grille au sol (carrés de 1 m)</span><input type="checkbox" id="sgrid"></label>
+    <button class="btn go" id="calBtn" style="justify-self:start">Étalonner avec une référence au sol</button>
     <button class="btn" id="sarReset" style="justify-self:start">Réglages par défaut (1,40 m · 67°)</button>
     <p class="note" id="sarDiag"></p>
     <p class="note">Étalonnage : posez la grille sur un carrelage de taille connue et ajustez le champ de vision jusqu'à ce que les lignes coïncident.</p>
+  </div>
+  <div class="sar-cal hide" id="calPick">
+    <b class="cond" style="font-size:20px">Étalonnage</b>
+    <span class="lbl">Posez au sol un objet rectangulaire de taille connue (plus il est grand, plus c'est précis) :</span>
+    <div class="chips" id="calRefs"></div>
+    <div class="hide" id="calCustom" style="display:flex;gap:8px"><input id="calL" type="number" inputmode="decimal" placeholder="Longueur (cm)"><input id="calW" type="number" inputmode="decimal" placeholder="Largeur (cm)"></div>
+    <span class="note">Tenez le téléphone comme d'habitude, visez la référence entière, puis « Figer l'image ». Touchez ensuite ses 4 coins en faisant le tour.</span>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn go" id="calGo">Figer l'image</button><button class="btn" id="calBack">Retour</button></div>
+  </div>
+  <div class="cal-layer hide" id="calLayer"><canvas id="calFrame"></canvas><svg id="calSvg"></svg>
+    <div class="cal-top"><span id="calStep"></span><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn go hide" id="calOk">Appliquer</button><button class="btn" id="calRedo">Recommencer</button><button class="btn" id="calCancel">Annuler</button></div></div>
   </div>
   <div class="sar-bar"><button class="btn" id="sarCalBtn">Réglages</button><button class="btn" id="sarRec">Recentrer</button><button class="btn go" id="sarShot">Photo</button><button class="btn" id="sarRot">↻</button></div>
 </div>
@@ -376,8 +392,8 @@ const qX=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.
 window.__nq=(w,x,y,z)=>{qA.set(x,y,z,w);qT.copy(qX).multiply(qA);ori=true;oriSrc='capteur natif (gyroscope)'};
 function onOri(e){if(e.beta==null||oriSrc.startsWith('capteur'))return;ori=e;oriSrc='navigateur';const o=D2R((screen.orientation&&screen.orientation.angle)||window.orientation||0);
   eu.set(D2R(e.beta),D2R(e.alpha||0),-D2R(e.gamma||0),'YXZ');qT.setFromEuler(eu).multiply(q1).multiply(q0.setFromAxisAngle(zee,-o))}
-function sTanHalfV(){const vw=sv.videoWidth||3,vh=sv.videoHeight||4,W=innerWidth,H=innerHeight;
-  const tV=Math.tan(D2R(st.sfov)/2)*vh/Math.max(vw,vh),scale=Math.max(W/vw,H/vh);return tV*H/(vh*scale)}
+function sTanHalfV(fov=st.sfov){const vw=sv.videoWidth||3,vh=sv.videoHeight||4,W=innerWidth,H=innerHeight;
+  const tV=Math.tan(D2R(fov)/2)*vh/Math.max(vw,vh),scale=Math.max(W/vw,H/vh);return tV*H/(vh*scale)}
 const sHint=t=>{$('sarHint').textContent=t};
 function sBuild(){
   if(!sR){sR=new THREE.WebGLRenderer({canvas:sc,alpha:true,antialias:true,preserveDrawingBuffer:true});
@@ -408,7 +424,9 @@ function sDiag(t){if(t-diagT<250)return;diagT=t;
   if(!vis&&S.placed){if(!offT)offT=t;if(t-offT>1500)$('sarRec').classList.add('pulse')}else{offT=0;$('sarRec').classList.remove('pulse')}}
 function sFrame(t){if(!S.on)return;requestAnimationFrame(sFrame);const dt=Math.min(.05,(t-sLast)/1000||0);sLast=t;
   const W=innerWidth,H=innerHeight;sR.setPixelRatio(Math.min(devicePixelRatio,2));if(sc.clientWidth!==W||sc.clientHeight!==H||!S.sized){sR.setSize(W,H,false);S.sized=true}
-  if(ori)S.cam.quaternion.slerp(qT,.35);S.cam.position.set(0,st.sh,0);
+  if(ori&&!CAL.on){const ang=S.cam.quaternion.angleTo(qT);   // filtre adaptatif (type « 1 € ») : lisse au repos, réactif en mouvement
+    if(ang>.0025){const k=Math.min(.55,Math.max(.07,ang*7))*Math.min(2,dt*60||1);S.cam.quaternion.slerp(qT,Math.min(1,k))}}
+  S.cam.position.set(0,st.sh,0);
   S.cam.aspect=W/H;S.cam.fov=2*THREE.MathUtils.radToDeg(Math.atan(sTanHalfV()));S.cam.updateProjectionMatrix();
   if(!S.placed&&(ori||t>900)){const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);f.y=0;if(f.lengthSq()<1e-4)f.set(0,0,-1);f.normalize();
     const dist=2.4+.8*Math.max(S.size.x,S.size.z);sPlaceAt(f.x*dist,f.z*dist)}
@@ -428,7 +446,7 @@ async function openSensorAR(){
   sHint("Tenez le téléphone à hauteur de poitrine et touchez le sol là où poser l'objet. Restez sur place, tournez le téléphone.");
   setTimeout(()=>{if(S.on&&!ori)sHint("Capteurs d'orientation indisponibles : gardez le téléphone immobile.")},1500);
   requestAnimationFrame(sFrame)}
-function closeSensorAR(){S.on=false;removeEventListener('deviceorientation',onOri);if(NATIVE&&typeof NATIVE.stopSensors==='function')NATIVE.stopSensors();if(S.stream)S.stream.getTracks().forEach(t=>t.stop());sv.srcObject=null;$('sar').classList.add('hide')}
+function closeSensorAR(){calExit();S.on=false;removeEventListener('deviceorientation',onOri);if(NATIVE&&typeof NATIVE.stopSensors==='function')NATIVE.stopSensors();if(S.stream)S.stream.getTracks().forEach(t=>t.stop());sv.srcObject=null;$('sar').classList.add('hide')}
 function sSync(){$('sh').value=st.sh;$('sf').value=st.sfov;$('sgrid').checked=st.grid;
   $('shV').textContent=st.sh.toFixed(2).replace('.',',')+' m';$('sfV').textContent=String(st.sfov).replace('.',',')+'°'}
 $('sh').oninput=e=>{st.sh=+e.target.value;sSync();save()};$('sf').oninput=e=>{st.sfov=+e.target.value;sSync();save()};
@@ -451,6 +469,48 @@ $('sarShot').onclick=()=>{const d=Math.min(devicePixelRatio,2),c=document.create
   const data=c.toDataURL('image/jpeg',.92);$('sarFlash').style.opacity=.9;setTimeout(()=>$('sarFlash').style.opacity=0,60);
   if(NATIVE){NATIVE.savePhoto(data.split(',')[1],lastLine);sHint('Photo enregistrée dans la galerie (Images › AtelierRA).')}
   else{$('shotImg').src=data;$('shotDl').href=data;$('shot').classList.remove('hide')}};
+
+/* ---------- Étalonnage par 4 points : référence rectangulaire de taille connue posée au sol ----------
+   Image figée + orientation figée ; pour chaque champ de vision candidat, on lance les 4 rayons sur le
+   sol (hauteur 1 m), on ajuste l'échelle (= hauteur réelle, relation linéaire) par moindres carrés sur
+   les 4 côtés et 2 diagonales, et on garde le champ de vision qui reproduit le mieux le rectangle. */
+const CAL={on:false,pts:[],q:null,ref:[60,60]};const REFS=[['Carreau 30 × 30 cm',30,30],['Carreau 60 × 60 cm',60,60],['Feuille A4',29.7,21],['Autre (saisie)',0,0]];
+$('calRefs').innerHTML=REFS.map((r,i)=>`<button data-i="${i}" aria-pressed="${i===1}">${r[0]}</button>`).join('');
+$('calRefs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;for(const x of $('calRefs').children)x.setAttribute('aria-pressed',x===b);
+  $('calCustom').classList.toggle('hide',i!==3);if(i<3)CAL.ref=[REFS[i][1],REFS[i][2]]};
+const calDraw=()=>{const svg=$('calSvg');const P=CAL.pts;let h='';
+  if(P.length>1)h+=`<polyline points="${P.map(p=>p.join(',')).join(' ')}${P.length===4?' '+P[0].join(','):''}" fill="${P.length===4?'rgba(23,194,107,.18)':'none'}" stroke="#17c26b" stroke-width="2.5"/>`;
+  h+=P.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="13" fill="rgba(0,0,0,.55)" stroke="#fff" stroke-width="2"/><text x="${p[0]}" y="${p[1]+5}" text-anchor="middle" fill="#fff" font-size="14" font-weight="600">${i+1}</text>`).join('');
+  svg.innerHTML=h;$('calStep').textContent=P.length<4?`Touchez le coin ${P.length+1} sur 4 (dans l'ordre, en faisant le tour).`:'Calcul…'};
+function calStart(){$('sarCal').classList.add('hide');$('calPick').classList.remove('hide')}
+function calFreeze(){if($('calCustom').classList.contains('hide')===false){const a=+$('calL').value,b=+$('calW').value;if(!(a>5&&b>5))return calMsg('Indiquez longueur et largeur en cm.');CAL.ref=[a,b]}
+  $('calPick').classList.add('hide');CAL.on=true;CAL.pts=[];CAL.q=(ori?qT:S.cam.quaternion).clone();   // orientation brute du capteur, sans lissage
+  const c=$('calFrame'),d=Math.min(devicePixelRatio,2);c.width=Math.round(innerWidth*d);c.height=Math.round(innerHeight*d);
+  const g=c.getContext('2d'),vw=sv.videoWidth,vh=sv.videoHeight,k=Math.max(c.width/vw,c.height/vh);g.drawImage(sv,(c.width-vw*k)/2,(c.height-vh*k)/2,vw*k,vh*k);
+  $('calLayer').classList.remove('hide');sc.style.visibility='hidden';calDraw()}
+function calMsg(t){$('calStep').textContent=t}
+function calExit(){CAL.on=false;$('calLayer').classList.add('hide');$('calPick').classList.add('hide');sc.style.visibility=''}
+function calSolve(){const cam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.05,300);cam.quaternion.copy(CAL.q);cam.position.set(0,1,0);
+  const rc=new THREE.Raycaster(),out=new THREE.Vector3();const [A,B]=CAL.ref.map(x=>x/100),Dg=Math.hypot(A,B);let best=null;
+  for(let f=45;f<=90;f+=.1){cam.fov=2*THREE.MathUtils.radToDeg(Math.atan(sTanHalfV(f)));cam.updateProjectionMatrix();cam.updateMatrixWorld(true);
+    const G=[];for(const[x,y]of CAL.pts){rc.setFromCamera(new THREE.Vector2(x/innerWidth*2-1,-(y/innerHeight)*2+1),cam);if(!rc.ray.intersectPlane(gp,out))break;G.push(out.clone())}
+    if(G.length<4)continue;const m=[G[0].distanceTo(G[1]),G[1].distanceTo(G[2]),G[2].distanceTo(G[3]),G[3].distanceTo(G[0]),G[0].distanceTo(G[2]),G[1].distanceTo(G[3])];
+    for(const K of[[A,B,A,B,Dg,Dg],[B,A,B,A,Dg,Dg]]){let sm=0,mm=0;for(let i=0;i<6;i++){sm+=K[i]*m[i];mm+=m[i]*m[i]}const h=sm/mm;
+      let e=0,kk=0;for(let i=0;i<6;i++){e+=(h*m[i]-K[i])**2;kk+=K[i]**2}e=Math.sqrt(e/kk);if(!best||e<best.e)best={e,f,h,G:G.map(p=>p.clone().multiplyScalar(h))}}}
+  return best}
+function calShowRect(G){if(S.calRect)S.scene.remove(S.calRect);const geo=new THREE.BufferGeometry().setFromPoints([...G,G[0]].map(p=>new THREE.Vector3(p.x,.002,p.z)));
+  S.calRect=new THREE.Line(geo,new THREE.LineBasicMaterial({color:0x17c26b,depthTest:false}));S.calRect.renderOrder=9;S.scene.add(S.calRect);
+  clearTimeout(S.calT);S.calT=setTimeout(()=>{if(S.calRect){S.scene.remove(S.calRect);S.calRect=null}},12000)}
+$('calLayer').addEventListener('click',e=>{if(!CAL.on||CAL.pts.length>=4)return;if(e.target.closest('button'))return;CAL.pts.push([e.clientX,e.clientY]);calDraw();
+  if(CAL.pts.length===4){const r=calSolve();if(!r||!(r.h>.5&&r.h<2.5)){calMsg("Points incohérents : visez la référence plus franchement vers le sol et recommencez.");CAL.pts=[];setTimeout(calDraw,2200);return}
+    const pct=Math.round(r.e*1000)/10;CAL.res=r;
+    $('calStep').innerHTML=`Hauteur <b>${r.h.toFixed(2).replace('.',',')} m</b> · champ <b>${String(Math.round(r.f*10)/10).replace('.',',')}°</b> · écart <b>${String(pct).replace('.',',')} %</b>${pct>6?' — imprécis, recommencez de plus près':''}`;
+    $('calOk').classList.remove('hide')}});
+$('calOk').onclick=()=>{const r=CAL.res;if(!r)return;st.sh=Math.round(r.h*100)/100;st.sfov=Math.round(r.f*10)/10;sSync();save();$('calOk').classList.add('hide');calExit();calShowRect(r.G);
+  sHint("Étalonné. Le rectangle vert doit recouvrir votre référence ; sinon, recommencez l'étalonnage.")};
+$('calRedo').onclick=()=>{CAL.pts=[];$('calOk').classList.add('hide');calDraw()};
+$('calCancel').onclick=()=>{$('calOk').classList.add('hide');calExit()};
+$('calBtn').onclick=calStart;$('calGo').onclick=calFreeze;$('calBack').onclick=()=>{$('calPick').classList.add('hide');$('sarCal').classList.remove('hide')};
 window.openSensorAR=openSensorAR;
 ui();render();
 }

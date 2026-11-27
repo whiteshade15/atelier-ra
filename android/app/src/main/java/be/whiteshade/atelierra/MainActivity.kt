@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
     private val sensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val now = SystemClock.uptimeMillis()
-            if (now - lastPush < 16) return
+            if (now - lastPush < 8) return
             lastPush = now
             SensorManager.getQuaternionFromVector(quat, event.values) // [w, x, y, z]
             web.evaluateJavascript("window.__nq&&window.__nq(${quat[0]},${quat[1]},${quat[2]},${quat[3]})", null)
