@@ -6,7 +6,20 @@
 // 3. Points 3D → carte d'occupation au sol (libre / obstacle / inconnu), maillage d'occultation,
 //    détection d'objets (EfficientDet, MediaPipe) positionnés en 3D, espace libre et placement automatique.
 const BASE = new URL('./ml/', import.meta.url).href;
-let ort = null, depthSess = null, detector = null;
+let ort = null, depthSess = null, detWorker = null, detSeq = 0;
+const tick = () => new Promise(r => setTimeout(r, 0));          // rend la main à l'interface entre deux étapes
+export class Cancelled extends Error {}
+function detectInWorker(img, timeoutMs = 30000) {
+  if (!detWorker) detWorker = new Worker(new URL('./detect-worker.js', import.meta.url), { type: 'module' });
+  return new Promise(async (res, rej) => {
+    const id = ++detSeq, bm = await createImageBitmap(img);
+    const to = setTimeout(() => { detWorker.removeEventListener('message', on); rej(new Error('détection trop lente')); }, timeoutMs);
+    const on = e => { if (e.data.id !== id) return; clearTimeout(to); detWorker.removeEventListener('message', on);
+      e.data.error ? rej(new Error(e.data.error)) : res(e.data.detections); };
+    detWorker.addEventListener('message', on);
+    detWorker.postMessage({ id, base: BASE, bitmap: bm }, [bm]);
+  });
+}
 
 const FR = {
   person: 'Personne', couch: 'Canapé', chair: 'Chaise', 'dining table': 'Table', bed: 'Lit',
@@ -25,19 +38,11 @@ export async function loadModels(progress = () => {}) {
     ort = await import(BASE + 'ort.wasm.min.mjs');
     ort.env.wasm.wasmPaths = BASE;
     ort.env.wasm.numThreads = 1;
+    ort.env.wasm.proxy = true;   // calcul de profondeur dans un fil séparé : l'écran ne se fige plus pendant l'analyse
   }
   if (!depthSess) {
     progress('Chargement du modèle de profondeur (une seule fois)…');
     depthSess = await ort.InferenceSession.create(BASE + 'depth.onnx', { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-  }
-  if (!detector) {
-    progress("Chargement du détecteur d'objets…");
-    const mp = await import(BASE + 'vision_bundle.mjs');
-    const fs = await mp.FilesetResolver.forVisionTasks(BASE + 'mpwasm');
-    detector = await mp.ObjectDetector.createFromOptions(fs, {
-      baseOptions: { modelAssetPath: BASE + 'effdet.tflite', delegate: 'CPU' },
-      scoreThreshold: 0.3, maxResults: 15, runningMode: 'IMAGE'
-    });
   }
 }
 
@@ -59,13 +64,16 @@ async function runDepth(img) {
 /**
  * @param ctx {THREE, img (canvas cadré comme l'écran), q (quaternion caméra figé), h (hauteur m), tanV (tan demi-angle vertical), aspect}
  */
-export async function analyse(ctx, progress = () => {}) {
+export async function analyse(ctx, progress = () => {}, isCancelled = () => false) {
   const { THREE, img, q, h, tanV, aspect } = ctx;
-  await loadModels(progress);
+  const check = async () => { await tick(); if (isCancelled()) throw new Cancelled('Analyse annulée.'); };
+  // la détection d'objets démarre tout de suite dans son propre fil, en parallèle de la profondeur
+  const detP = detectInWorker(img).catch(() => []);
+  await loadModels(progress); await check();
   progress('Estimation de la profondeur…');
   const t0 = performance.now();
   const D = await runDepth(img);
-  const tDepth = performance.now() - t0;
+  const tDepth = performance.now() - t0; await check();
   const { w, d } = D, hh = D.h, N = w * hh;
 
   // Rayons (repère monde, profondeur caméra = 1) et profondeur théorique du sol par pixel
@@ -86,14 +94,14 @@ export async function analyse(ctx, progress = () => {}) {
   for (let k = 0; k < N; k++) { if (d[k] < dmin) dmin = d[k]; if (d[k] > dmax) dmax = d[k]; }
   const TAU = 0.06; // tolérance : 6 % d'écart de distance
   let best = { n: 0 };
-  for (let it = 0; it < 500; it++) {
+  for (let it = 0; it < 260; it++) {
     const p = cand[(Math.random() * cand.length) | 0], r = cand[(Math.random() * cand.length) | 0];
     const x1 = 1 / floorZ[p], x2 = 1 / floorZ[r];
     if (Math.abs(x1 - x2) < 0.02) continue;
     const a = (d[p] - d[r]) / (x1 - x2), b = d[p] - a * x1;
     if (!(a > 0)) continue;
     let n = 0;
-    for (let s = 0; s < cand.length; s += 3) { const k = cand[s], pr = a / floorZ[k]; if (Math.abs(d[k] - (pr + b)) < TAU * pr) n++; }
+    for (let s = 0; s < cand.length; s += 5) { const k = cand[s], pr = a / floorZ[k]; if (Math.abs(d[k] - (pr + b)) < TAU * pr) n++; }
     if (n > best.n) best = { n, a, b };
   }
   if (!best.a) throw new Error("Sol non identifiable : visez une zone de sol dégagée et bien éclairée.");
@@ -109,6 +117,7 @@ export async function analyse(ctx, progress = () => {}) {
   const floorFrac = n / cand.length;
   if (floorFrac < 0.12) throw new Error("Trop peu de sol visible : reculez ou visez plus bas.");
 
+  await check();
   // Profondeur métrique, masque du sol, points 3D
   const Z = new Float32Array(N), cls = new Uint8Array(N); // cls : 1 sol, 2 obstacle, 0 autre (mur lointain, ciel…)
   const P = new Float32Array(N * 3);
@@ -163,6 +172,7 @@ export async function analyse(ctx, progress = () => {}) {
     cls[k] = (y > 0.08 && y < 2.1 && z < 10) ? 2 : 0;
   }
 
+  await check();
   // Carte d'occupation au sol : 0 inconnu, 1 libre, 2 obstacle (cellules de 5 cm, ±8 m)
   const CELL = 0.05, EXT = 8, G = Math.round(2 * EXT / CELL), occ = new Uint8Array(G * G);
   const gi = (x, z) => { const i = Math.floor((x + EXT) / CELL), j = Math.floor((z + EXT) / CELL); return (i < 0 || j < 0 || i >= G || j >= G) ? -1 : j * G + i; };
@@ -194,6 +204,7 @@ export async function analyse(ctx, progress = () => {}) {
   for (let j = G - 2; j >= 0; j--) for (let i = G - 2; i > 0; i--) { const c = j * G + i;
     dist[c] = Math.min(dist[c], dist[c + 1] + D1, dist[c + G] + D1, dist[c + G + 1] + D2, dist[c + G - 1] + D2); }
 
+  await check();
   // Maillage d'occultation (profondeur seule) : les objets réels masquent le produit placé derrière eux
   const step = 2, gw = Math.floor((w - 1) / step) + 1, gh = Math.floor((hh - 1) / step) + 1;
   const pos = new Float32Array(gw * gh * 3), idx = [];
@@ -220,11 +231,11 @@ export async function analyse(ctx, progress = () => {}) {
   const nR = Math.hypot(cRv.x, cRv.z) || 1, nF = Math.hypot(cFv.x, cFv.z) || 1;
   const cR = [cRv.x / nR, cRv.z / nR], cF = [cFv.x / nF, cFv.z / nF];
   // Détection d'objets, positionnés en 3D par la profondeur médiane de leur boîte
-  progress('Reconnaissance des objets…');
+  progress('Reconnaissance des objets…'); await check();
   const objs = [];
   try {
-    const res = detector.detect(img);
-    for (const dt of res.detections) {
+    const dets = await detP; await check();
+    for (const dt of dets) {
       const c = dt.categories[0], bb = dt.boundingBox; if (!c || !bb) continue;
       const x0 = Math.max(0, Math.floor(bb.originX / img.width * w)), x1 = Math.min(w - 1, Math.ceil((bb.originX + bb.width) / img.width * w));
       const y0 = Math.max(0, Math.floor(bb.originY / img.height * hh)), y1 = Math.min(hh - 1, Math.ceil((bb.originY + bb.height) / img.height * hh));
@@ -252,7 +263,7 @@ export async function analyse(ctx, progress = () => {}) {
       objs.push({ name: FR[c.categoryName] || c.categoryName, raw: c.categoryName, score: c.score, dist: Math.hypot(pW[0], pW[2]), pos: pW, dims,
         box: [bb.originX, bb.originY, bb.width, bb.height] });
     }
-  } catch (e) { /* détection facultative */ }
+  } catch (e) { if (e instanceof Cancelled) throw e; /* détection facultative */ }
 
   // Masque d'aperçu (sol en vert, obstacles en rouge)
   const mask = new ImageData(w, hh);

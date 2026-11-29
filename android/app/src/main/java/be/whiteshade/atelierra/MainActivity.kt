@@ -45,13 +45,13 @@ class MainActivity : AppCompatActivity() {
     private var sensorsOn = false
     private var lastPush = 0L
     private val quat = FloatArray(4)
+    @Volatile private var latestQuat = ""
     private val sensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
-            val now = SystemClock.uptimeMillis()
-            if (now - lastPush < 8) return
-            lastPush = now
+            // On mémorise seulement la dernière mesure : la page la lit une fois par image (quat()).
+            // (L'ancien envoi par evaluateJavascript à 125 Hz saturait le fil principal.)
             SensorManager.getQuaternionFromVector(quat, event.values) // [w, x, y, z]
-            web.evaluateJavascript("window.__nq&&window.__nq(${quat[0]},${quat[1]},${quat[2]},${quat[3]})", null)
+            latestQuat = "${quat[0]},${quat[1]},${quat[2]},${quat[3]}"
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
@@ -186,6 +186,10 @@ class MainActivity : AppCompatActivity() {
     inner class Bridge {
         @JavascriptInterface
         fun arCoreStatus(): String = arStatus
+
+        /** Dernière orientation mesurée « w,x,y,z » (vide tant qu'aucune mesure). */
+        @JavascriptInterface
+        fun quat(): String = latestQuat
 
         /** Champ de vision réel de la caméra arrière principale (focale + taille du capteur actif), en degrés. */
         @JavascriptInterface

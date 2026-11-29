@@ -88,6 +88,8 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .prep-dots{display:flex;gap:6px}.prep-dots i{width:26px;height:4px;border-radius:2px;background:rgba(255,255,255,.25)}.prep-dots i.on{background:#17c26b}
 .prep-x{justify-self:start;background:none;border:0;color:#aab2ba;font:14px Barlow,sans-serif;text-decoration:underline;min-height:36px;padding:0;cursor:pointer}
 .ana-list{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(20,22,25,.85);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.5}.ana-list:empty{display:none}
+.horizon{position:absolute;left:0;right:0;height:0;border-top:2px dashed #ffd23f;pointer-events:none}.horizon span{position:absolute;right:10px;top:-22px;font-size:12px;color:#ffd23f;text-shadow:0 1px 3px #000}
+.align-bar{position:absolute;left:12px;right:12px;bottom:92px;display:flex;gap:10px;justify-content:center;z-index:2}
 .sar-bar{position:absolute;left:12px;right:12px;bottom:max(20px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
 .hint{position:absolute;left:50%;transform:translateX(-50%);bottom:76px;background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:10px;font-size:14px;box-shadow:0 2px 10px #0003;max-width:min(92%,420px);text-align:center}
 .modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:16px;z-index:40}
@@ -172,6 +174,7 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
     <label class="lbl">Hauteur du téléphone au-dessus du sol <b id="shV"></b><input type="range" id="sh" min="0.8" max="2" step="0.01"></label>
     <label class="lbl">Champ de vision de la caméra <b id="sfV"></b><input type="range" id="sf" min="50" max="85" step="0.5"></label>
     <label class="tg"><span>Grille au sol (carrés de 1 m)</span><input type="checkbox" id="sgrid"></label>
+    <button class="btn go" id="alignBtn" style="justify-self:start">Ajuster la grille au doigt</button>
     <button class="btn" id="prepAgain" style="justify-self:start">Refaire la préparation guidée</button>
     <button class="btn go" id="calBtn" style="justify-self:start">Étalonner avec une référence au sol</button>
     <button class="btn" id="sarReset" style="justify-self:start">Réglages par défaut (1,40 m · 67°)</button>
@@ -204,6 +207,8 @@ svg#dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
       <div class="prep-b"><button class="btn go" id="prep3go">Analyser</button><button class="btn" id="prep3skip">Passer</button></div></div>
     <button class="prep-x" id="prepSkip">Ignorer la préparation</button>
   </div>
+  <div class="horizon hide" id="horizon"><span>horizon (hauteur des yeux)</span></div>
+  <div class="align-bar hide" id="alignBar"><button class="btn" id="alignReset">Inclinaison à 0</button><button class="btn go" id="alignDone">Terminé</button></div>
   <div class="sar-bar"><button class="btn" id="sarCalBtn">Réglages</button><button class="btn" id="sarAna">Analyser</button><button class="btn" id="sarRec">Recentrer</button><button class="btn go" id="sarShot">Photo</button><button class="btn" id="sarRot">↻</button></div>
 </div>
 <div class="modal hide" id="shot" role="dialog" aria-label="Photo">
@@ -240,7 +245,7 @@ const PRODUCTS={
             {k:'fork',label:'Support de lisse',unit:'',opts:['Avec','Sans'],def:'Avec'}]}
 };
 const FINISH=[{k:'inox',n:'Inox brossé',c:'#d9dde1',m:.78,r:.3},{k:'noir',n:'Noir mat',c:'#2a2d31',m:.35,r:.55},{k:'blanc',n:'Blanc',c:'#eef0f1',m:.05,r:.45}];
-const st={p:'gate',fin:'inox',led:true,man:false,dims:true,sh:1.4,sfov:67,sfovSrc:'defaut',taille:0,grid:true,v:{}};
+const st={p:'gate',fin:'inox',led:true,man:false,dims:true,sh:1.4,sfov:67,sfovSrc:'defaut',pitchOff:0,taille:0,grid:true,v:{}};
 for(const [k,P] of Object.entries(PRODUCTS)){st.v[k]={};for(const q of P.params)st.v[k][q.k]=q.def}
 try{const s=JSON.parse(localStorage.getItem('atelierRA')||'null');if(s&&s.v)Object.assign(st,s)}catch(e){}
 const save=()=>{try{localStorage.setItem('atelierRA',JSON.stringify(st))}catch(e){}};
@@ -427,7 +432,7 @@ function sBuild(){
     sR.outputColorSpace=THREE.SRGBColorSpace;sR.toneMapping=THREE.ACESFilmicToneMapping;sR.shadowMap.enabled=true;sR.shadowMap.type=THREE.PCFSoftShadowMap;
     S.scene=new THREE.Scene();S.scene.environment=new THREE.PMREMGenerator(sR).fromScene(new RoomEnvironment(),.04).texture;
     S.cam=new THREE.PerspectiveCamera(60,1,.05,300);
-    S.sun=new THREE.DirectionalLight(0xffffff,1.7);S.sun.castShadow=true;S.sun.shadow.mapSize.set(2048,2048);S.sun.shadow.bias=-.0004;
+    S.sun=new THREE.DirectionalLight(0xffffff,1.7);S.sun.castShadow=true;S.sun.shadow.mapSize.set(1024,1024);S.sun.shadow.bias=-.0004;
     Object.assign(S.sun.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:.1,far:20});
     S.hemi=new THREE.HemisphereLight(0xffffff,0x6b6b6b,.55);S.scene.add(S.hemi,S.sun,S.sun.target);S.lc=document.createElement('canvas');S.lc.width=S.lc.height=16;S.lum={r:1,g:1,b:1,l:.45};
     S.shadow=new THREE.Mesh(new THREE.PlaneGeometry(60,60).rotateX(-Math.PI/2),new THREE.ShadowMaterial({opacity:.38}));S.shadow.receiveShadow=true;S.scene.add(S.shadow);
@@ -455,15 +460,19 @@ function sDiag(t){if(t-diagT<250)return;diagT=t;
   $('sarDiag').textContent=`Capteur : ${oriSrc} · inclinaison ${Math.round(pitch)}° vers le sol · produit ${vis?'dans le champ':'hors champ'}`;
   if(!vis&&S.placed){if(!offT)offT=t;if(t-offT>1500)$('sarRec').classList.add('pulse')}else{offT=0;$('sarRec').classList.remove('pulse')}}
 function sFrame(t){if(!S.on)return;requestAnimationFrame(sFrame);const dt=Math.min(.05,(t-sLast)/1000||0);sLast=t;
-  const W=innerWidth,H=innerHeight;sR.setPixelRatio(Math.min(devicePixelRatio,2));if(sc.clientWidth!==W||sc.clientHeight!==H||!S.sized){sR.setSize(W,H,false);S.sized=true}
-  if(ori&&!CAL.on){const ang=S.cam.quaternion.angleTo(qT);   // filtre adaptatif (type « 1 € ») : lisse au repos, réactif en mouvement
-    if(ang>.0025){const k=Math.min(.55,Math.max(.07,ang*7))*Math.min(2,dt*60||1);S.cam.quaternion.slerp(qT,Math.min(1,k))}}
+  const W=innerWidth,H=innerHeight;const pr=Math.min(devicePixelRatio,1.5);if(!S.sized||S.pw!==W||S.ph!==H||S.pr!==pr){sR.setPixelRatio(pr);sR.setSize(W,H,false);S.pw=W;S.ph=H;S.pr=pr;S.sized=true}
+  if(NATIVE&&typeof NATIVE.quat==='function'){const qs=NATIVE.quat();if(qs){const v=qs.split(',');if(v.length===4)window.__nq(+v[0],+v[1],+v[2],+v[3])}}
+  if(!S.qs)S.qs=S.cam.quaternion.clone();
+  if(ori&&!CAL.on){const ang=S.qs.angleTo(qT);   // filtre adaptatif (type « 1 € ») : lisse au repos, réactif en mouvement
+    if(ang>.0025){const k=Math.min(.55,Math.max(.07,ang*7))*Math.min(2,dt*60||1);S.qs.slerp(qT,Math.min(1,k))}}
+  {const rt=new THREE.Vector3(1,0,0).applyQuaternion(S.qs);rt.y=0;if(rt.lengthSq()>1e-6){rt.normalize();S.cam.quaternion.setFromAxisAngle(rt,D2R(st.pitchOff||0)).multiply(S.qs)}else S.cam.quaternion.copy(S.qs)}
+  if(S.align){const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);f.y=0;f.normalize().multiplyScalar(500);f.y=st.sh;const pj=f.project(S.cam);$('horizon').style.top=((1-pj.y)/2*innerHeight)+'px'}
   S.cam.position.set(0,st.sh,0);
   S.cam.aspect=W/H;S.cam.fov=2*THREE.MathUtils.radToDeg(Math.atan(sTanHalfV()));S.cam.updateProjectionMatrix();
   if(!S.placed&&(ori||t>900)){const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);f.y=0;if(f.lengthSq()<1e-4)f.set(0,0,-1);f.normalize();
     const dist=2.4+.8*Math.max(S.size.x,S.size.z);sPlaceAt(f.x*dist,f.z*dist)}
   sDiag(t);
-  if(t-(S.lt||0)>400&&sv.videoWidth){S.lt=t;const g=S.lc.getContext('2d',{willReadFrequently:true});g.drawImage(sv,0,0,16,16);const px=g.getImageData(0,0,16,16).data;let r=0,gg=0,b=0;
+  if(t-(S.lt||0)>1000&&sv.videoWidth){S.lt=t;const g=S.lctx||(S.lctx=S.lc.getContext('2d',{willReadFrequently:true}));g.drawImage(sv,0,0,16,16);const px=g.getImageData(0,0,16,16).data;let r=0,gg=0,b=0;
     for(let i=0;i<px.length;i+=4){r+=px[i];gg+=px[i+1];b+=px[i+2]}const n=px.length/4;r/=n*255;gg/=n*255;b/=n*255;const l=.2126*r+.7152*gg+.0722*b,m=Math.max(r,gg,b,1e-3);
     const k=.25;S.lum.r+=(r/m-S.lum.r)*k;S.lum.g+=(gg/m-S.lum.g)*k;S.lum.b+=(b/m-S.lum.b)*k;S.lum.l+=(l-S.lum.l)*k}
   if(S.lum){const L=S.lum;S.hemi.color.setRGB(.55+.45*L.r,.55+.45*L.g,.55+.45*L.b);S.sun.color.setRGB(.6+.4*L.r,.6+.4*L.g,.6+.4*L.b);
@@ -478,7 +487,7 @@ async function openSensorAR(){
   catch(e){return hint("Accès à la caméra refusé.")}
   S.stream=stream;sv.srcObject=stream;try{await sv.play()}catch(e){}
   readCamFov();
-  $('sar').classList.remove('hide');S.on=true;S.placed=false;S.extra=0;S.sized=false;ori=null;sBuild();
+  mv.pause();mv.style.visibility='hidden';$('sar').classList.remove('hide');S.on=true;S.placed=false;S.extra=0;S.sized=false;ori=null;sBuild();
   oriSrc='—';if(NATIVE&&typeof NATIVE.startSensors==='function')NATIVE.startSensors();else addEventListener('deviceorientation',onOri);
   $('sarTitle').textContent=lastLine;sSync();
   sHint("Tenez le téléphone à hauteur de poitrine et touchez le sol là où poser l'objet. Restez sur place, tournez le téléphone.");
@@ -487,7 +496,7 @@ async function openSensorAR(){
   requestAnimationFrame(sFrame)}
 function readCamFov(force){if(!NATIVE||typeof NATIVE.cameraFov!=='function')return;if(st.sfovSrc==='etalonnage'&&!force)return;
   try{const c=JSON.parse(NATIVE.cameraFov()||'null');if(c&&c.long>30&&c.long<120){st.sfov=Math.round(c.long*10)/10;st.sfovSrc='capteur';S.camInfo=c;save();sSync()}}catch(e){}}
-function closeSensorAR(){calExit();anaClear();S.on=false;removeEventListener('deviceorientation',onOri);if(NATIVE&&typeof NATIVE.stopSensors==='function')NATIVE.stopSensors();if(S.stream)S.stream.getTracks().forEach(t=>t.stop());sv.srcObject=null;$('sar').classList.add('hide')}
+function closeSensorAR(){calExit();anaClear();S.on=false;removeEventListener('deviceorientation',onOri);if(NATIVE&&typeof NATIVE.stopSensors==='function')NATIVE.stopSensors();if(S.stream)S.stream.getTracks().forEach(t=>t.stop());sv.srcObject=null;$('sar').classList.add('hide');mv.style.visibility='';if(playing)mv.play()}
 function sSync(){$('sh').value=st.sh;$('sf').value=st.sfov;$('sgrid').checked=st.grid;
   $('shV').textContent=st.sh.toFixed(2).replace('.',',')+' m';$('sfV').textContent=String(st.sfov).replace('.',',')+'° ('+({capteur:'mesuré sur la caméra',etalonnage:'étalonné',manuel:'réglé à la main',defaut:'valeur par défaut'}[st.sfovSrc]||'')+')';if(st.taille)$('staille').value=st.taille}
 $('sh').oninput=e=>{st.sh=+e.target.value;sSync();save()};$('sf').oninput=e=>{st.sfov=+e.target.value;st.sfovSrc='manuel';sSync();save()};
@@ -501,7 +510,7 @@ const ray=new THREE.Raycaster(),gp=new THREE.Plane(new THREE.Vector3(0,1,0),0),h
 sc.addEventListener('touchstart',e=>{moved=false;if(e.touches.length===2){const[a,b]=e.touches;tw=Math.atan2(b.clientY-a.clientY,b.clientX-a.clientX)}},{passive:true});
 sc.addEventListener('touchmove',e=>{moved=true;if(e.touches.length===2&&tw!=null){const[a,b]=e.touches;const an=Math.atan2(b.clientY-a.clientY,b.clientX-a.clientX);S.extra-=THREE.MathUtils.radToDeg(an-tw);tw=an}},{passive:true});
 sc.addEventListener('touchend',e=>{if(e.touches.length===0)tw=null});
-sc.addEventListener('click',e=>{if(moved)return;const r=sc.getBoundingClientRect();
+sc.addEventListener('click',e=>{if(moved||S.align)return;const r=sc.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1),S.cam);
   if(ray.ray.intersectPlane(gp,hitP)&&Math.hypot(hitP.x,hitP.z)<40){sPlaceAt(hitP.x,hitP.z);sHint("Posé. Ajustez la hauteur du téléphone dans « Réglages » si les proportions semblent décalées.")}
   else sHint("Touchez un point du sol (sous l'horizon).")});
@@ -548,7 +557,7 @@ $('calLayer').addEventListener('click',e=>{if(!CAL.on||CAL.pts.length>=4)return;
     const pct=Math.round(r.e*1000)/10;CAL.res=r;
     $('calStep').innerHTML=`Hauteur <b>${r.h.toFixed(2).replace('.',',')} m</b> · champ <b>${String(Math.round(r.f*10)/10).replace('.',',')}°</b> · écart <b>${String(pct).replace('.',',')} %</b>${pct>6?' — imprécis, recommencez de plus près':''}`;
     $('calOk').classList.remove('hide')}});
-$('calOk').onclick=()=>{const r=CAL.res;if(!r)return;st.sh=Math.round(r.h*100)/100;st.sfov=Math.round(r.f*10)/10;st.sfovSrc='etalonnage';sSync();save();$('calOk').classList.add('hide');calExit();calShowRect(r.G);
+$('calOk').onclick=()=>{const r=CAL.res;if(!r)return;st.sh=Math.round(r.h*100)/100;st.sfov=Math.round(r.f*10)/10;st.sfovSrc='etalonnage';st.pitchOff=0;sSync();save();$('calOk').classList.add('hide');calExit();calShowRect(r.G);
   sHint("Étalonné. Le rectangle vert doit recouvrir votre référence ; sinon, recommencez l'étalonnage.");if(PREP.on)setTimeout(()=>prepShow(3),1800)};
 $('calRedo').onclick=()=>{CAL.pts=[];$('calOk').classList.add('hide');calDraw()};
 $('calCancel').onclick=()=>{$('calOk').classList.add('hide');calExit();if(PREP.on)prepShow(2)};
@@ -562,11 +571,13 @@ async function anaStart(){
   if(!AN){anaMsg("Chargement…");try{AN=await import('./analyse.js')}catch(e){return sHint("Module d'analyse indisponible.")}}
   const c=$('anaFrame');c.width=innerWidth;c.height=innerHeight;const g=c.getContext('2d'),vw=sv.videoWidth,vh=sv.videoHeight,k=Math.max(c.width/vw,c.height/vh);
   g.drawImage(sv,(c.width-vw*k)/2,(c.height-vh*k)/2,vw*k,vh*k);
-  const q=(ori?qT:S.cam.quaternion).clone();
+  const q=S.cam.quaternion.clone();
   $('anaMask').getContext('2d').clearRect(0,0,9999,9999);$('anaBoxes').innerHTML='';$('anaAuto').classList.add('hide');$('anaLive').classList.add('hide');
   $('anaLayer').classList.remove('hide');sc.style.visibility='hidden';
   try{
-    const R=await AN.analyse({THREE,img:c,q,h:st.sh,tanV:sTanHalfV(),aspect:innerWidth/innerHeight},anaMsg);
+    S.anaCancel=false;$('anaClose').textContent='Annuler';
+    const R=await Promise.race([AN.analyse({THREE,img:c,q,h:st.sh,tanV:sTanHalfV(),aspect:innerWidth/innerHeight},anaMsg,()=>S.anaCancel),
+      new Promise((_,rej)=>setTimeout(()=>{S.anaCancel=true;rej(new Error("L'analyse a pris trop de temps sur ce téléphone. Réessayez avec moins d'objets dans l'image."))},60000))]);
     anaClear();S.ana=R;S.scene.add(R.occluder);
     const m=$('anaMask');m.width=R.mask.width;m.height=R.mask.height;m.getContext('2d').putImageData(R.mask,0,0);
     $('anaBoxes').innerHTML=R.objs.map(o=>`<div class="ana-box" style="left:${o.box[0]}px;top:${o.box[1]}px;width:${o.box[2]}px;height:${o.box[3]}px"><span>${objLbl(o)}</span></div>`).join('');
@@ -575,6 +586,7 @@ async function anaStart(){
     $('anaAuto').classList.remove('hide');$('anaLive').classList.remove('hide');
     $('anaTags').innerHTML=R.objs.map((o,i)=>`<div class="ana-tag" id="tag${i}">${objLbl(o)}</div>`).join('');
   }catch(e){anaMsg(e.message||String(e))}
+  $('anaClose').textContent='Fermer';
 }
 function anaAuto(){const R=S.ana;if(!R)return;const f=new THREE.Vector3(0,0,-1).applyQuaternion(S.cam.quaternion);
   const b=AN.autoPlace(R,S.bb,[f.x,f.z],0.9+Math.max(S.size.x,S.size.y,S.size.z));   // assez loin pour voir le produit en entier
@@ -587,12 +599,12 @@ const objLbl=o=>o.name.replace(/[<>&]/g,'')+(o.dims?` · ${m2(o.dims.w)} × ${m2
 function anaLive(t){const R=S.ana;
   R.objs.forEach((o,i)=>{const el=$('tag'+i);if(!el)return;tagV.set(...o.pos).project(S.cam);const vis=tagV.z<1&&Math.abs(tagV.x)<1&&Math.abs(tagV.y)<1;
     el.style.display=vis?'block':'none';if(vis)el.style.transform=`translate(${(tagV.x+1)/2*innerWidth}px,${(1-tagV.y)/2*innerHeight}px) translate(-50%,-100%)`});
-  if(t-(S.anaT||0)<300)return;S.anaT=t;
+  if(t-(S.anaT||0)<500)return;S.anaT=t;
   const p=S.anchor.position,yaw=anaYaw(),f=AN.footprint(R,p.x,p.z,yaw,S.bb,0),c=AN.clearances(R,p.x,p.z,yaw,S.bb);
   const fm=x=>x.known?x.d.toFixed(2).replace('.',',')+' m':(x.d<.15?'non analysé':'≥ '+x.d.toFixed(2).replace('.',',')+' m');
   let warn='';if(f.obst>2){const h=f.hits[0],o=AN.nearestObject(R,h[0],h[1]);warn=`<b class="warn">⚠ Chevauche ${o?o.name.toLowerCase():'un obstacle'}</b><br>`}
   $('anaInfo').innerHTML=`${warn}Espace libre — gauche ${fm(c.gauche)} · droite ${fm(c.droite)} · devant ${fm(c.devant)} · derrière ${fm(c.derriere)}`}
-$('sarAna').onclick=anaStart;$('anaAuto').onclick=anaAuto;$('anaLive').onclick=anaDone;$('anaClose').onclick=()=>{$('anaLayer').classList.add('hide');sc.style.visibility='';anaClear()};
+$('sarAna').onclick=anaStart;$('anaAuto').onclick=anaAuto;$('anaLive').onclick=anaDone;$('anaClose').onclick=()=>{S.anaCancel=true;$('anaLayer').classList.add('hide');sc.style.visibility='';anaClear()};
 
 /* ---------- Préparation guidée : taille → étalonnage → analyse de l'environnement ---------- */
 const PREP={on:false,step:0};
@@ -607,6 +619,17 @@ $('prep2cal').onclick=()=>{$('prep').classList.add('hide');calStart()};
 $('prep2skip').onclick=()=>prepShow(3);
 $('prep3go').onclick=()=>{$('prep').classList.add('hide');PREP.on=false;anaStart()};
 $('prep3skip').onclick=prepEnd;$('prepSkip').onclick=prepEnd;$('prepAgain').onclick=()=>{$('sarCal').classList.add('hide');prepShow(1)};
+
+/* ---------- Ajustement de la grille au doigt : glisser = inclinaison, pincer = hauteur ---------- */
+let al=null;
+function alignStart(){$('sarCal').classList.add('hide');S.align=true;st.grid=true;sSync();$('alignBar').classList.remove('hide');$('horizon').classList.remove('hide');
+  sHint("Faites glisser vers le haut ou le bas pour plaquer la grille sur les lignes du sol. Pincez pour régler la hauteur. La ligne pointillée doit tomber à hauteur de vos yeux.")}
+function alignEnd(){S.align=false;$('alignBar').classList.add('hide');$('horizon').classList.add('hide');save();sHint('Grille ajustée : inclinaison '+(st.pitchOff>=0?'+':'')+st.pitchOff.toFixed(1).replace('.',',')+'°, hauteur '+st.sh.toFixed(2).replace('.',',')+' m.')}
+sc.addEventListener('touchstart',e=>{if(!S.align)return;const t=e.touches;al=t.length===2?{d:Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY),h:st.sh}:{y:t[0].clientY,p:st.pitchOff}},{passive:true});
+sc.addEventListener('touchmove',e=>{if(!S.align||!al)return;const t=e.touches;
+  if(t.length===2&&al.d){const d=Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);st.sh=Math.min(2.2,Math.max(.6,al.h*al.d/d));sSync()}
+  else if(t.length===1&&al.y!=null){st.pitchOff=Math.max(-15,Math.min(15,al.p+(t[0].clientY-al.y)*.04))}},{passive:true});
+$('alignBtn').onclick=alignStart;$('alignDone').onclick=alignEnd;$('alignReset').onclick=()=>{st.pitchOff=0};
 window.openSensorAR=openSensorAR;
 ui();render();
 }
