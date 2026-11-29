@@ -216,6 +216,9 @@ export async function analyse(ctx, progress = () => {}) {
   const occluder = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
   occluder.renderOrder = -1; occluder.frustumCulled = false; occluder.name = 'occultation';
 
+  const cRv = new THREE.Vector3(1, 0, 0).applyQuaternion(q), cFv = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  const nR = Math.hypot(cRv.x, cRv.z) || 1, nF = Math.hypot(cFv.x, cFv.z) || 1;
+  const cR = [cRv.x / nR, cRv.z / nR], cF = [cFv.x / nF, cFv.z / nF];
   // Détection d'objets, positionnés en 3D par la profondeur médiane de leur boîte
   progress('Reconnaissance des objets…');
   const objs = [];
@@ -233,7 +236,20 @@ export async function analyse(ctx, progress = () => {}) {
       const cx = (bb.originX + bb.width / 2) / img.width, cy = (bb.originY + bb.height * 0.3) / img.height;
       v.set((cx * 2 - 1) * tanV * aspect, (1 - cy * 2) * tanV, -1).applyQuaternion(q);
       const pW = [zm * v.x, h + zm * v.y, zm * v.z];
-      objs.push({ name: FR[c.categoryName] || c.categoryName, raw: c.categoryName, score: c.score, dist: Math.hypot(pW[0], pW[2]), pos: pW,
+      // Dimensions : points 3D de la boîte appartenant à l'objet (profondeur proche de la médiane, hors sol et hors fond)
+      const rx = cR[0], rz = cR[1], fx = cF[0], fz = cF[1], U = [], V = [], Y = [];
+      for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+        const k = j * w + i; if (cls[k] === 1) continue;
+        const z = Z[k]; if (z < zm * 0.8 || z > zm * 1.3) continue;
+        const X = P[k * 3], Yy = P[k * 3 + 1], ZZ = P[k * 3 + 2]; if (Yy < 0.02) continue;
+        U.push(X * rx + ZZ * rz); V.push(X * fx + ZZ * fz); Y.push(Yy);
+      }
+      let dims = null;
+      if (U.length > 30) {
+        const pc = (A, q2) => { const B = Float32Array.from(A).sort(); return B[Math.min(B.length - 1, Math.max(0, Math.round(q2 * (B.length - 1))))]; };
+        dims = { w: pc(U, 0.97) - pc(U, 0.03), h: pc(Y, 0.97), d: Math.max(0.05, pc(V, 0.92) - pc(V, 0.08)) };
+      }
+      objs.push({ name: FR[c.categoryName] || c.categoryName, raw: c.categoryName, score: c.score, dist: Math.hypot(pW[0], pW[2]), pos: pW, dims,
         box: [bb.originX, bb.originY, bb.width, bb.height] });
     }
   } catch (e) { /* détection facultative */ }
@@ -266,20 +282,20 @@ export function footprint(R, cx, cz, yaw, bb, margin = 0) {
 }
 
 /** Recherche de la meilleure zone libre (face à l'utilisateur ou tourné de 90°). */
-export function autoPlace(R, bb, fwd) {
+export function autoPlace(R, bb, fwd, minR = 1.8) {
   const g = R.grid; let best = null;
   const fl = Math.hypot(fwd[0], fwd[1]) || 1, fx = fwd[0] / fl, fz = fwd[1] / fl;
   for (let j = 0; j < g.G; j += 2) for (let i = 0; i < g.G; i += 2) {
     const c = j * g.G + i; if (g.occ[c] !== 1 || g.dist[c] < 0.25) continue;
     const x = (i + 0.5) * g.CELL - g.EXT, z = (j + 0.5) * g.CELL - g.EXT, r = Math.hypot(x, z);
-    if (r < 1.8 || r > 8) continue;
+    if (r < minR || r > 8) continue;
     const cosA = (x * fx + z * fz) / r; if (cosA < 0.75) continue;      // dans le champ analysé
     const face = Math.atan2(-x, -z) + Math.PI;
     for (const yaw of [face, face + Math.PI / 2]) {
       const f = footprint(R, x, z, yaw, bb, 0.1);
       if (f.obst > 0) continue;
       const known = 1 - f.unknown / f.total; if (known < 0.9) continue;
-      const score = Math.min(f.minClear, 1.2) * 2 + known - Math.abs(r - 3) * 0.12 - (1 - cosA) * 2 + (yaw === face ? 0.05 : 0);
+      const score = Math.min(f.minClear, 1.2) * 2 + known - Math.abs(r - (minR + 0.6)) * 0.12 - (1 - cosA) * 2 + (yaw === face ? 0.05 : 0);
       if (!best || score > best.score) best = { x, z, yaw, score, clear: f.minClear };
     }
   }

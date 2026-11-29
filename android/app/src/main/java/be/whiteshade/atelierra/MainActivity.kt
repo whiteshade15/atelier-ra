@@ -187,6 +187,35 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun arCoreStatus(): String = arStatus
 
+        /** Champ de vision réel de la caméra arrière principale (focale + taille du capteur actif), en degrés. */
+        @JavascriptInterface
+        fun cameraFov(): String = try {
+            val cm = getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+            val id = cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
+                    android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+            }
+            if (id == null) "" else {
+                val ch = cm.getCameraCharacteristics(id)
+                val size = ch.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+                val f = ch.get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+                if (size == null || f == null || f <= 0f) "" else {
+                    var w = size.width; var h = size.height
+                    val pa = ch.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+                    val aa = ch.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                    if (pa != null && aa != null && pa.width > 0 && pa.height > 0) {
+                        w *= aa.width().toFloat() / pa.width; h *= aa.height().toFloat() / pa.height
+                    }
+                    val lw = maxOf(w, h); val sw = minOf(w, h)
+                    JSONObject()
+                        .put("long", Math.toDegrees(2 * kotlin.math.atan((lw / 2f / f).toDouble())))
+                        .put("short", Math.toDegrees(2 * kotlin.math.atan((sw / 2f / f).toDouble())))
+                        .put("focal", f.toDouble()).put("sensorW", w.toDouble()).put("sensorH", h.toDouble()).put("id", id)
+                        .toString()
+                }
+            }
+        } catch (e: Exception) { "" }
+
         @JavascriptInterface
         fun startSensors() { runOnUiThread { sensorsWanted = true; this@MainActivity.startSensors() } }
 
